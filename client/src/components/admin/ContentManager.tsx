@@ -816,7 +816,7 @@ function BeatsManager() {
                     onFileSelected={uploadFullAudio}
                     uploading={isFullAudioUploading}
                     uploadProgress={fullAudioUploadProgress}
-                    uploadSuccess={formData.fullAudioUrl.startsWith("r2-private://")}
+                    uploadSuccess={uploadedDeliverables.includes(deliverableLicenseType)}
                     className="border-2 border-dashed p-6 rounded-lg"
                   />
                 </div>
