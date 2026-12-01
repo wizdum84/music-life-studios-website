@@ -24,7 +24,7 @@ const formatTime = (seconds: number) => {
 
 const displayBeatGenre = (genre: string) => {
   if (["Experimental", "Everything Else", "other"].includes(genre)) return "Alternative / Genre-Bending";
-  if (genre === "rap-hiphop") return "Hip-Hop";
+  if (["rap-hiphop", "Hip-Hop", "Rap / Hip-Hop"].includes(genre)) return "Rap / Hip-Hop";
   if (genre === "trap") return "Trap / Drill";
   if (genre === "rnb") return "R&B / Soul";
   return genre;

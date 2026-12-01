@@ -37,7 +37,7 @@ import { format, addDays, startOfWeek, endOfWeek } from "date-fns";
 
 const normalizeBeatGenre = (genre: string) => {
   if (["Experimental", "Everything Else", "other"].includes(genre)) return "Alternative / Genre-Bending";
-  if (genre === "rap-hiphop") return "Hip-Hop";
+  if (["rap-hiphop", "Hip-Hop", "Rap / Hip-Hop"].includes(genre)) return "Rap / Hip-Hop";
   if (genre === "trap") return "Trap / Drill";
   if (genre === "rnb") return "R&B / Soul";
   return genre;
@@ -419,7 +419,7 @@ function BeatsManager() {
     
   // Genres for selection
   const categoryChoices = [
-    { value: "Hip-Hop", label: "Hip-Hop", shortcut: "1" },
+    { value: "Rap / Hip-Hop", label: "Rap / Hip-Hop", shortcut: "1" },
     { value: "Trap / Drill", label: "Trap / Drill", shortcut: "2" },
     { value: "R&B / Soul", label: "R&B / Soul", shortcut: "3" },
     { value: "Alternative / Genre-Bending", label: "Alternative / Genre-Bending", shortcut: "4" },
