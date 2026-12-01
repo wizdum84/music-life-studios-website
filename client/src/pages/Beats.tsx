@@ -22,6 +22,14 @@ const formatTime = (seconds: number) => {
   return `${minutes}:${remainingSeconds}`;
 };
 
+const displayBeatGenre = (genre: string) => {
+  if (["Experimental", "Everything Else", "other"].includes(genre)) return "Alternative / Genre-Bending";
+  if (genre === "rap-hiphop") return "Hip-Hop";
+  if (genre === "trap") return "Trap / Drill";
+  if (genre === "rnb") return "R&B / Soul";
+  return genre;
+};
+
 const coverArt = [
   "/assets/beats/covers/cover-character.png",
   "/assets/beats/covers/cover-mascot.png",
@@ -97,7 +105,7 @@ const BeatCover = ({ beat, index, playing, onPlay }: { beat: Beat; index: number
       </div>
       <div className="absolute inset-x-4 bottom-4 flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <p className="truncate text-xs uppercase tracking-[0.16em] text-white/70">{beat.genre}</p>
+          <p className="truncate text-xs uppercase tracking-[0.16em] text-white/70">{displayBeatGenre(beat.genre)}</p>
           <p className="mt-1 truncate text-sm font-semibold text-white">{beat.catalogNumber || "Original cut"}</p>
         </div>
         <button type="button" aria-label={playing ? `Pause ${beat.title}` : `Play ${beat.title}`} onClick={onPlay} className={playing ? "flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-white bg-primary text-black shadow-xl" : "flex h-14 w-14 shrink-0 items-center justify-center rounded-full border-2 border-white/80 bg-black/60 text-white shadow-xl transition hover:scale-105 hover:bg-primary hover:text-black"}>
@@ -303,7 +311,7 @@ const BeatCard = ({ beat, index }: { beat: CatalogBeat; index: number }) => {
               <p className="mb-2 text-xs uppercase tracking-[0.18em] text-primary">Music Life beat {String(index + 1).padStart(2, "0")}</p>
               <h3 className="truncate text-lg font-black tracking-tight">{beat.title}</h3>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-[#c9bca9]">
-                <span className="border border-[#6b481b] px-2 py-1 text-xs font-medium uppercase tracking-[0.12em] text-primary">{beat.genre}</span>
+                <span className="border border-[#6b481b] px-2 py-1 text-xs font-medium uppercase tracking-[0.12em] text-primary">{displayBeatGenre(beat.genre)}</span>
                 <span>{beat.bpm} BPM{beat.musicalKey ? ` · ${beat.musicalKey}` : ""}</span>
               </div>
             </div>
@@ -654,11 +662,11 @@ export default function Beats() {
   });
   
   // Get unique genres from beats
-  const genres = Array.from(new Set(beats.map(beat => beat.genre)));
+  const genres = Array.from(new Set(beats.map(beat => displayBeatGenre(beat.genre))));
   
   // Filter beats by selected genre
   const filteredBeats = beats.filter((beat) => {
-    const matchesGenre = !selectedGenre || beat.genre === selectedGenre;
+    const matchesGenre = !selectedGenre || displayBeatGenre(beat.genre) === selectedGenre;
     const query = searchTerm.trim().toLowerCase();
     const matchesSearch = !query || `${beat.title} ${beat.genre} ${beat.producerName || ""} ${(beat.tags || []).join(" ")}`.toLowerCase().includes(query);
     return matchesGenre && matchesSearch;

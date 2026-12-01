@@ -1,5 +1,6 @@
 ﻿import { useState } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 import { Track, Beat, Service, TimeSlot } from "@shared/schema";
 import { 
   Card, 
@@ -26,13 +27,21 @@ import {
   DialogClose
 } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CalendarIcon, PlusCircle, Music, Calendar, Clock, Edit, Trash2, FileText } from "lucide-react";
+import { CalendarIcon, PlusCircle, Music, Calendar, Clock, Edit, Trash2, FileText, Tags, ChevronLeft, ChevronRight } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import FileUploader from "./FileUploader";
 import ContractManager from "./ContractManager";
 import ScheduleManager from "./ScheduleManager";
 import { format, addDays, startOfWeek, endOfWeek } from "date-fns";
+
+const normalizeBeatGenre = (genre: string) => {
+  if (["Experimental", "Everything Else", "other"].includes(genre)) return "Alternative / Genre-Bending";
+  if (genre === "rap-hiphop") return "Hip-Hop";
+  if (genre === "trap") return "Trap / Drill";
+  if (genre === "rnb") return "R&B / Soul";
+  return genre;
+};
 
 export default function ContentManager() {
   const { toast } = useToast();
@@ -367,6 +376,9 @@ function BeatsManager() {
   const [uploadedDeliverables, setUploadedDeliverables] = useState<string[]>([]);
   const [activeGenre, setActiveGenre] = useState<string>("all");
   const [catalogSearch, setCatalogSearch] = useState("");
+  const [showCategoryOrganizer, setShowCategoryOrganizer] = useState(false);
+  const [organizerIndex, setOrganizerIndex] = useState(0);
+  const organizerAudioRef = useRef<HTMLAudioElement | null>(null);
   const [formData, setFormData] = useState({
     title: "",
     description: "",
@@ -400,19 +412,27 @@ function BeatsManager() {
   // Filter beats by genre
   const beats = activeGenre === 'all' 
     ? allBeats 
-    : allBeats.filter(beat => beat.genre === activeGenre);
+    : allBeats.filter(beat => normalizeBeatGenre(beat.genre) === activeGenre);
   const visibleBeats = catalogSearch.trim()
     ? beats.filter((beat) => `${beat.title} ${beat.genre} ${beat.catalogNumber || ""} ${beat.isrcCode || ""} ${beat.producerName || ""}`.toLowerCase().includes(catalogSearch.trim().toLowerCase()))
     : beats;
     
   // Genres for selection
+  const categoryChoices = [
+    { value: "Hip-Hop", label: "Hip-Hop", shortcut: "1" },
+    { value: "Trap / Drill", label: "Trap / Drill", shortcut: "2" },
+    { value: "R&B / Soul", label: "R&B / Soul", shortcut: "3" },
+    { value: "Alternative / Genre-Bending", label: "Alternative / Genre-Bending", shortcut: "4" },
+  ];
   const genres = [
     { value: "all", label: "All Genres" },
-    { value: "rap-hiphop", label: "Rap & Hip Hop" },
-    { value: "trap", label: "Trap" },
-    { value: "rnb", label: "R&B" },
-    { value: "other", label: "Everything Else" }
+    ...categoryChoices.map(({ value, label }) => ({ value, label })),
   ];
+  const organizerBeat = allBeats[organizerIndex];
+  const reviewedBeatCount = allBeats.filter((beat) => {
+    const metadata = beat.metadata && typeof beat.metadata === "object" ? beat.metadata as Record<string, unknown> : {};
+    return Boolean(metadata.categoryReviewedAt);
+  }).length;
   
   // Add beat mutation
   const addBeatMutation = useMutation({
@@ -448,6 +468,62 @@ function BeatsManager() {
     },
     onError: (error: any) => toast({ title: "Error updating beat", description: error.message, variant: "destructive" }),
   });
+
+  const categoryMutation = useMutation({
+    mutationFn: async ({ beat, genre }: { beat: Beat; genre: string }) => {
+      const response = await apiRequest("PUT", `/api/beats/${beat.id}`, {
+        genre,
+        metadata: {
+          categoryReviewedAt: new Date().toISOString(),
+          categoryReviewVersion: 1,
+        },
+      });
+      return response.json() as Promise<Beat>;
+    },
+    onSuccess: (updatedBeat) => {
+      queryClient.setQueryData<Beat[]>(['/api/beats'], (current = []) =>
+        current.map((beat) => beat.id === updatedBeat.id ? updatedBeat : beat)
+      );
+      toast({ title: `${updatedBeat.title} categorized`, description: updatedBeat.genre });
+      setOrganizerIndex((current) => Math.min(current + 1, Math.max(allBeats.length - 1, 0)));
+    },
+    onError: (error: any) => toast({ title: "Category was not saved", description: error.message, variant: "destructive" }),
+  });
+
+  const moveOrganizer = (direction: -1 | 1) => {
+    setOrganizerIndex((current) => Math.max(0, Math.min(current + direction, allBeats.length - 1)));
+  };
+
+  useEffect(() => {
+    if (!showCategoryOrganizer || !organizerBeat) return;
+    const timer = window.setTimeout(() => organizerAudioRef.current?.play().catch(() => undefined), 100);
+    return () => window.clearTimeout(timer);
+  }, [showCategoryOrganizer, organizerBeat?.id]);
+
+  useEffect(() => {
+    if (!showCategoryOrganizer || !organizerBeat) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      const category = categoryChoices.find((choice) => choice.shortcut === event.key);
+      if (category) {
+        event.preventDefault();
+        if (!categoryMutation.isPending) categoryMutation.mutate({ beat: organizerBeat, genre: category.value });
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        moveOrganizer(-1);
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        moveOrganizer(1);
+      } else if (event.code === "Space") {
+        event.preventDefault();
+        const audio = organizerAudioRef.current;
+        if (audio) audio.paused ? audio.play().catch(() => undefined) : audio.pause();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showCategoryOrganizer, organizerBeat?.id, categoryMutation.isPending]);
 
   const deleteBeatMutation = useMutation({
     mutationFn: async (id: number) => apiRequest("DELETE", `/api/beats/${id}`),
@@ -607,7 +683,7 @@ function BeatsManager() {
     setFormData({
       title: beat.title,
       description: beat.description,
-      genre: beat.genre,
+      genre: normalizeBeatGenre(beat.genre),
       bpm: beat.bpm,
       price: beat.price,
       previewUrl: beat.previewUrl,
@@ -665,6 +741,22 @@ function BeatsManager() {
           <CardTitle>Beat Catalog</CardTitle>
           <CardDescription>Add beats for sale, generate covers, create 45-second previews, and manage license files</CardDescription>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              const firstUnreviewed = allBeats.findIndex((beat) => {
+                const metadata = beat.metadata && typeof beat.metadata === "object" ? beat.metadata as Record<string, unknown> : {};
+                return !metadata.categoryReviewedAt;
+              });
+              setOrganizerIndex(firstUnreviewed >= 0 ? firstUnreviewed : 0);
+              setShowCategoryOrganizer(true);
+            }}
+            disabled={allBeats.length === 0}
+          >
+            <Tags className="mr-2 h-4 w-4" />
+            Organize Categories
+          </Button>
         <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
           <DialogTrigger asChild>
             <Button className="bg-gradient-to-r from-primary to-primary/80">
@@ -752,10 +844,9 @@ function BeatsManager() {
                           <SelectValue placeholder="Select genre" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="rap-hiphop">Rap & Hip Hop</SelectItem>
-                          <SelectItem value="trap">Trap</SelectItem>
-                          <SelectItem value="rnb">R&B</SelectItem>
-                          <SelectItem value="other">Everything Else</SelectItem>
+                          {categoryChoices.map((category) => (
+                            <SelectItem key={category.value} value={category.value}>{category.label}</SelectItem>
+                          ))}
                         </SelectContent>
                       </Select>
                     </div>
@@ -873,8 +964,70 @@ function BeatsManager() {
             </DialogFooter>
           </DialogContent>
         </Dialog>
+        </div>
       </CardHeader>
       <CardContent>
+        <Dialog open={showCategoryOrganizer} onOpenChange={setShowCategoryOrganizer}>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Beat Category Organizer</DialogTitle>
+              <DialogDescription>
+                Listen, choose a category, and move through the catalog without writing anything down.
+              </DialogDescription>
+            </DialogHeader>
+            {organizerBeat ? (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
+                  <span>Beat {organizerIndex + 1} of {allBeats.length}</span>
+                  <span>{reviewedBeatCount} reviewed</span>
+                </div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="h-full bg-primary transition-all" style={{ width: `${allBeats.length ? (reviewedBeatCount / allBeats.length) * 100 : 0}%` }} />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-[160px_1fr] sm:items-center">
+                  <div className="aspect-square overflow-hidden rounded-lg bg-muted">
+                    {organizerBeat.imageUrl ? (
+                      <img src={organizerBeat.imageUrl} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center"><Music className="h-12 w-12 text-muted-foreground" /></div>
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <h3 className="truncate text-2xl font-bold" title={organizerBeat.title}>{organizerBeat.title}</h3>
+                    <p className="text-sm text-muted-foreground">{organizerBeat.bpm} BPM · Currently: <span className="font-medium text-foreground">{organizerBeat.genre}</span></p>
+                    <p className="line-clamp-2 text-sm text-muted-foreground">{organizerBeat.description}</p>
+                  </div>
+                </div>
+                <audio ref={organizerAudioRef} key={organizerBeat.id} src={organizerBeat.previewUrl} controls className="w-full" />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {categoryChoices.map((category) => (
+                    <Button
+                      key={category.value}
+                      variant={organizerBeat.genre === category.value ? "default" : "outline"}
+                      className="h-auto min-h-14 justify-between px-4 py-3 text-left"
+                      disabled={categoryMutation.isPending}
+                      onClick={() => categoryMutation.mutate({ beat: organizerBeat, genre: category.value })}
+                    >
+                      <span>{category.label}</span>
+                      <kbd className="ml-3 rounded border px-2 py-0.5 text-xs opacity-70">{category.shortcut}</kbd>
+                    </Button>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-3 border-t pt-4">
+                  <Button variant="outline" onClick={() => moveOrganizer(-1)} disabled={organizerIndex === 0 || categoryMutation.isPending}>
+                    <ChevronLeft className="mr-1 h-4 w-4" /> Previous
+                  </Button>
+                  <p className="hidden text-center text-xs text-muted-foreground sm:block">Space: play/pause · Arrow keys: move · 1–4: save</p>
+                  <Button variant="outline" onClick={() => moveOrganizer(1)} disabled={organizerIndex >= allBeats.length - 1 || categoryMutation.isPending}>
+                    Skip <ChevronRight className="ml-1 h-4 w-4" />
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <p className="py-8 text-center text-muted-foreground">No beats are available to organize.</p>
+            )}
+          </DialogContent>
+        </Dialog>
         {isLoading ? (
           <div className="flex justify-center py-8">
             <div className="animate-spin h-8 w-8 border-4 border-primary border-t-transparent rounded-full" />
@@ -935,7 +1088,7 @@ function BeatsManager() {
                           <h3 className="font-semibold">{beat.title}</h3>
                           <div className="flex gap-2 justify-center mt-1">
                             <span className="text-xs bg-primary px-2 py-0.5 rounded">
-                              {beat.genre}
+                              {normalizeBeatGenre(beat.genre)}
                             </span>
                           </div>
                         </div>
