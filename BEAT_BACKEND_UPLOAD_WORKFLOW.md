@@ -1,0 +1,12 @@
+# Backend beat uploads
+
+Use this route for batches of beats. The December 1, 2026 cawl/CRONIES replacement was completed through `scripts/publish-cawl-cronies.ts` using the project's existing local configuration, `server/storage.ts`, and `server/services/object-storage.ts`. The published beat title is `cawl` (142 BPM); the prepared ZIP filenames retain the earlier C-A-W-L spelling. No new sign-in or Render Shell was needed.
+
+1. Check `git status` and preserve unrelated working files. Find the exact MP3, WAV master, and tracked-out WAV stems on `E:\Production`.
+2. Prepare cover art and a 45-second public MP3 preview starting 30 seconds into the master. Build Premium ZIP with MP3 and WAV; build Exclusive ZIP with MP3, WAV, and all stems. Inspect ZIP contents.
+3. Write a batch-specific script under `scripts/` that imports `dotenv/config`, uses `storage` for the Postgres records, and uses `putPublicObject`/`putPrivateObject` for R2 media. The public preview and cover go to public R2. Basic MP3 and Premium/Exclusive ZIPs go to private R2. Store private references as `r2-private://...` in `metadata.deliverables`; set `fullAudioUrl` to the Basic reference.
+4. Default to a read-only dry run. Compare database count and exact IDs, titles, BPM, catalog numbers, draft status, and purchases with the current public `/api/beats` catalog. Stop if any expected record differs or a record slated for deletion has purchases. Never print credentials or `.env` contents.
+5. Run TypeScript checks and the dry run. Then run `--apply` with the existing local project configuration. Upload and verify replacements before deleting approved old records. Do not re-run a partially completed batch blindly; inspect production state and repair the script's guards first.
+6. Read `/api/beats` again. Check exact titles, BPM, genre, public count, and that removed beats are absent. HEAD-check the new public cover and preview URLs. Check all three private delivery references in the database without displaying signed download links or credentials.
+
+The one-off `publish-cawl-cronies.ts` script records the exact completed replacement and is an example, not a reusable command for later beat titles. For a new batch, copy its structure and update all guards and file paths to match that batch. The older `prepare-beat-deliverables.ts`, `upload-beat-deliverable.ts`, and `import-tracked-out-batch.ts` provide additional established packaging and catalog examples.
