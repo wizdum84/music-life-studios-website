@@ -1168,10 +1168,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Beats API routes
 
   function serializePublicBeat(beat: any, includeAdminFields: boolean) {
-    if (includeAdminFields) return beat;
     const { fullAudioUrl, contractUrl, isrcCode, catalogNumber, producerName, metadata, ...publicBeat } = beat;
     return {
-      ...publicBeat,
+      ...(includeAdminFields ? beat : publicBeat),
       sampleClearanceRequired: Boolean(metadata && typeof metadata === "object" && (metadata as Record<string, unknown>).sampleClearanceRequired === true),
       deliveryAvailability: {
         basic: Boolean(beatDeliverableObjectKey(beat, "basic")),
