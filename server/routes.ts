@@ -1172,6 +1172,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     const { fullAudioUrl, contractUrl, isrcCode, catalogNumber, producerName, metadata, ...publicBeat } = beat;
     return {
       ...publicBeat,
+      sampleClearanceRequired: Boolean(metadata && typeof metadata === "object" && (metadata as Record<string, unknown>).sampleClearanceRequired === true),
       deliveryAvailability: {
         basic: Boolean(beatDeliverableObjectKey(beat, "basic")),
         premium: Boolean(beatDeliverableObjectKey(beat, "premium")),
@@ -1483,6 +1484,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         beatTitle: beat.title, catalogNumber: beat.catalogNumber, producerName: beat.producerName,
         licenseType, priceCents, customerName, customerEmail,
         deliveryPreparationRequired: !beatDeliverableObjectKey(beat, licenseType),
+        sampleClearanceRequired: Boolean(beat.metadata && typeof beat.metadata === "object" && (beat.metadata as Record<string, unknown>).sampleClearanceRequired === true),
       });
       const contract = await storage.createContract({
         title: assembly.title, description: assembly.content, content: assembly.content,

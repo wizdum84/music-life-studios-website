@@ -50,6 +50,7 @@ type CommerceConfig = {
 
 type CatalogBeat = Beat & {
   deliveryAvailability?: Partial<Record<"basic" | "premium" | "exclusive", boolean>>;
+  sampleClearanceRequired?: boolean;
 };
 
 // Every beat row uses the same audio element as the persistent player dock.
@@ -128,6 +129,7 @@ const BeatCard = ({ beat, index }: { beat: CatalogBeat; index: number }) => {
   const [licenseContractId, setLicenseContractId] = useState<number | null>(null);
   const [contractSigned, setContractSigned] = useState(false);
   const [contentIdAcknowledged, setContentIdAcknowledged] = useState(false);
+  const [sampleClearanceAcknowledged, setSampleClearanceAcknowledged] = useState(false);
   const [deliveryPreparationAcknowledged, setDeliveryPreparationAcknowledged] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const purchaseDialogRef = useRef<HTMLDivElement>(null);
@@ -177,6 +179,7 @@ const BeatCard = ({ beat, index }: { beat: CatalogBeat; index: number }) => {
   };
   
   const handlePurchaseClick = () => {
+    setSampleClearanceAcknowledged(false);
     setPurchaseDialogOpen(true);
   };
 
@@ -204,6 +207,10 @@ const BeatCard = ({ beat, index }: { beat: CatalogBeat; index: number }) => {
         description: "Please confirm that this package will be prepared after payment.",
         variant: "destructive",
       });
+      return;
+    }
+    if (beat.sampleClearanceRequired && !sampleClearanceAcknowledged) {
+      toast({ title: "Sample notice acknowledgement required", description: "Review the sample-clearance notice before continuing.", variant: "destructive" });
       return;
     }
 
@@ -323,6 +330,11 @@ const BeatCard = ({ beat, index }: { beat: CatalogBeat; index: number }) => {
           {beat.availabilityStatus !== "available_nonexclusive" && (
             <p className="mt-3 border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-200">
               {beat.availabilityStatus === "pending_exclusive" ? "New licenses are temporarily paused while an exclusive sale is reviewed." : "This beat is exclusively sold. Existing licenses remain governed by their signed terms."}
+            </p>
+          )}
+          {beat.sampleClearanceRequired && (
+            <p className="mt-3 border border-amber-500/40 bg-amber-500/10 p-2 text-xs text-amber-100">
+              Contains a third-party sample. Sample rights are not included; the buyer must obtain any required clearance before releasing or publicly using a song made with this beat.
             </p>
           )}
         </CardHeader>
@@ -482,6 +494,12 @@ const BeatCard = ({ beat, index }: { beat: CatalogBeat; index: number }) => {
                   <span>This is nonexclusive. Other artists may license the same beat, and I understand the Content ID restriction.</span>
                 </label>
               )}
+              {beat.sampleClearanceRequired && (
+                <label className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
+                  <input type="checkbox" checked={sampleClearanceAcknowledged} onChange={(event) => setSampleClearanceAcknowledged(event.target.checked)} className="mt-0.5" />
+                  <span>I understand this beat contains a third-party sample. The beat license does not include rights to that sample, and I am responsible for obtaining any required clearance before releasing or publicly using my song.</span>
+                </label>
+              )}
               {!selectedTierReady && (
                 <label className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs">
                   <input type="checkbox" checked={deliveryPreparationAcknowledged} onChange={(event) => setDeliveryPreparationAcknowledged(event.target.checked)} className="mt-0.5" />
@@ -498,7 +516,7 @@ const BeatCard = ({ beat, index }: { beat: CatalogBeat; index: number }) => {
                 </Button>
                 <Button 
                   onClick={handleContinueToContract}
-                  disabled={(selectedLicense !== "exclusive" && !contentIdAcknowledged) || (!selectedTierReady && !deliveryPreparationAcknowledged)}
+                  disabled={(selectedLicense !== "exclusive" && !contentIdAcknowledged) || (!selectedTierReady && !deliveryPreparationAcknowledged) || (beat.sampleClearanceRequired && !sampleClearanceAcknowledged)}
                 >
                   Continue to License Agreement
                 </Button>

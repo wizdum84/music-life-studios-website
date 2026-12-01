@@ -36,6 +36,21 @@ describe("generated checkout agreements", () => {
     expect(agreement.content).toContain("activate the secure account download");
   });
 
+  it("keeps third-party sample rights outside a sampled beat license", () => {
+    const sampled = assembleBeatLicenseAgreement({
+      beatTitle: "COREAGA", licenseType: "premium", priceCents: 6999,
+      customerName: "Test Artist", customerEmail: "artist@example.com",
+      sampleClearanceRequired: true,
+    });
+    const original = assembleBeatLicenseAgreement({
+      beatTitle: "Original Beat", licenseType: "premium", priceCents: 6999,
+      customerName: "Test Artist", customerEmail: "artist@example.com",
+    });
+    expect(sampled.content).toContain("THIRD-PARTY SAMPLE CLEARANCE");
+    expect(sampled.content).toContain("grants no rights in the third-party sample");
+    expect(original.content).not.toContain("THIRD-PARTY SAMPLE CLEARANCE");
+  });
+
   it("generates membership billing language accepted case-insensitively by enrollment validation", () => {
     const plan = MEMBERSHIP_PLAN_CATALOG[0];
     const monthly = assembleMembershipAgreement({ plan, termMonths: 1 });
