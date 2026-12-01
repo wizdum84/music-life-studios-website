@@ -428,12 +428,15 @@ function BeatsManager() {
     { value: "all", label: "All Genres" },
     ...categoryChoices.map(({ value, label }) => ({ value, label })),
   ];
-  const organizerBeats = allBeats.filter((beat) => beat.availabilityStatus !== "draft");
-  const organizerBeat = organizerBeats[organizerIndex];
-  const reviewedBeatCount = organizerBeats.filter((beat) => {
+  const publishedBeats = allBeats.filter((beat) => beat.availabilityStatus !== "draft");
+  const isCategoryReviewed = (beat: Beat) => {
     const metadata = beat.metadata && typeof beat.metadata === "object" ? beat.metadata as Record<string, unknown> : {};
     return metadata.categoryReviewVersion === 1 && Boolean(metadata.categoryReviewedAt);
-  }).length;
+  };
+  const organizerBeats = publishedBeats.filter((beat) => !isCategoryReviewed(beat));
+  const activeOrganizerIndex = Math.min(organizerIndex, organizerBeats.length - 1);
+  const organizerBeat = organizerBeats[activeOrganizerIndex];
+  const reviewedBeatCount = publishedBeats.length - organizerBeats.length;
   
   // Add beat mutation
   const addBeatMutation = useMutation({
@@ -486,13 +489,12 @@ function BeatsManager() {
         current.map((beat) => beat.id === updatedBeat.id ? updatedBeat : beat)
       );
       toast({ title: `${updatedBeat.title} categorized`, description: updatedBeat.genre });
-      setOrganizerIndex((current) => Math.min(current + 1, Math.max(organizerBeats.length - 1, 0)));
     },
     onError: (error: any) => toast({ title: "Category was not saved", description: error.message, variant: "destructive" }),
   });
 
   const moveOrganizer = (direction: -1 | 1) => {
-    setOrganizerIndex((current) => Math.max(0, Math.min(current + direction, organizerBeats.length - 1)));
+    setOrganizerIndex(Math.max(0, Math.min(activeOrganizerIndex + direction, organizerBeats.length - 1)));
   };
 
   useEffect(() => {
@@ -746,14 +748,10 @@ function BeatsManager() {
           <Button
             variant="outline"
             onClick={() => {
-              const firstUnreviewed = organizerBeats.findIndex((beat) => {
-                const metadata = beat.metadata && typeof beat.metadata === "object" ? beat.metadata as Record<string, unknown> : {};
-                return metadata.categoryReviewVersion !== 1 || !metadata.categoryReviewedAt;
-              });
-              setOrganizerIndex(firstUnreviewed >= 0 ? firstUnreviewed : 0);
+              setOrganizerIndex(0);
               setShowCategoryOrganizer(true);
             }}
-            disabled={organizerBeats.length === 0}
+            disabled={publishedBeats.length === 0}
           >
             <Tags className="mr-2 h-4 w-4" />
             Organize Categories
@@ -979,11 +977,11 @@ function BeatsManager() {
             {organizerBeat ? (
               <div className="space-y-5">
                 <div className="flex items-center justify-between gap-4 text-sm text-muted-foreground">
-                  <span>Beat {organizerIndex + 1} of {organizerBeats.length}</span>
-                  <span>{reviewedBeatCount} reviewed</span>
+                  <span>Beat {activeOrganizerIndex + 1} of {organizerBeats.length} needing review</span>
+                  <span>{reviewedBeatCount} of {publishedBeats.length} reviewed</span>
                 </div>
                 <div className="h-2 overflow-hidden rounded-full bg-muted">
-                  <div className="h-full bg-primary transition-all" style={{ width: `${organizerBeats.length ? (reviewedBeatCount / organizerBeats.length) * 100 : 0}%` }} />
+                  <div className="h-full bg-primary transition-all" style={{ width: `${publishedBeats.length ? (reviewedBeatCount / publishedBeats.length) * 100 : 0}%` }} />
                 </div>
                 <div className="grid gap-4 sm:grid-cols-[160px_1fr] sm:items-center">
                   <div className="aspect-square overflow-hidden rounded-lg bg-muted">
@@ -1015,17 +1013,17 @@ function BeatsManager() {
                   ))}
                 </div>
                 <div className="flex items-center justify-between gap-3 border-t pt-4">
-                  <Button variant="outline" onClick={() => moveOrganizer(-1)} disabled={organizerIndex === 0 || categoryMutation.isPending}>
+                  <Button variant="outline" onClick={() => moveOrganizer(-1)} disabled={activeOrganizerIndex === 0 || categoryMutation.isPending}>
                     <ChevronLeft className="mr-1 h-4 w-4" /> Previous
                   </Button>
                   <p className="hidden text-center text-xs text-muted-foreground sm:block">Space: play/pause · Arrow keys: move · 1–4: save</p>
-                  <Button variant="outline" onClick={() => moveOrganizer(1)} disabled={organizerIndex >= organizerBeats.length - 1 || categoryMutation.isPending}>
+                  <Button variant="outline" onClick={() => moveOrganizer(1)} disabled={activeOrganizerIndex >= organizerBeats.length - 1 || categoryMutation.isPending}>
                     Skip <ChevronRight className="ml-1 h-4 w-4" />
                   </Button>
                 </div>
               </div>
             ) : (
-              <p className="py-8 text-center text-muted-foreground">No beats are available to organize.</p>
+              <p className="py-8 text-center text-muted-foreground">All published beats are categorized. New uploads will appear here when they need review.</p>
             )}
           </DialogContent>
         </Dialog>
