@@ -322,7 +322,6 @@ export function assembleBeatLicenseAgreement(input: {
   customerName: string;
   customerEmail: string;
   deliveryPreparationRequired?: boolean;
-  sampleClearanceRequired?: boolean;
 }): ContractAssembly {
   const product: BeatLicenseProduct = input.licenseType === "exclusive" ? "exclusive" : "paid_nonexclusive";
   const rights = getBeatRightsSnapshot(product);
@@ -366,11 +365,6 @@ GRANT AND USE LIMITS
 ${usage}
 Deliverables after verified payment and approval: ${delivery}.
 The license covers one resulting song. The beat may not be resold, sublicensed, redistributed by itself, or presented as the customer's original instrumental composition.
-${input.sampleClearanceRequired ? `
-THIRD-PARTY SAMPLE CLEARANCE
-
-This beat contains a third-party sample. Music Life Studios does not represent that it owns or has cleared the sampled recording or underlying composition. This license covers only the producer's contributions and grants no rights in the third-party sample. The customer is responsible for obtaining any required permissions from the relevant rightsholders before releasing, distributing, streaming, publicly performing, synchronizing, or otherwise publicly using a song containing the sample. Sample clearance is separate from this beat-license purchase.
-` : ""}
 
 OWNERSHIP AND PRIOR LICENSES
 
