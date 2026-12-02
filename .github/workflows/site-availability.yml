@@ -13,33 +13,39 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - name: Check public site and database readiness
         id: probe
         continue-on-error: true
         run: node scripts/monitor-site.mjs
-      - name: Open one outage issue
+      - name: Open one confirmed outage issue
+        id: alert
         if: steps.probe.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          title='Site availability alert: musiclifestudios.work'
-          existing=$(gh issue list --state open --search 'in:title "Site availability alert: musiclifestudios.work"' --json number,title --jq '.[] | select(.title == "Site availability alert: musiclifestudios.work") | .number' | head -n 1)
+          title='Confirmed site outage: musiclifestudios.work'
+          existing=$(gh issue list --state open --limit 1000 --json number,title --jq '.[] | select(.title == "Confirmed site outage: musiclifestudios.work") | .number' | head -n 1)
           if [ -z "$existing" ]; then
-            gh issue create --title "$title" --assignee wizdum84 --body "The public site or its database readiness check failed twice. Check Render Events, Logs, and the Render status page. Workflow run: $RUN_URL"
+            gh issue create --title "$title" --body "The public site or its database readiness check failed on three checks spaced five minutes apart. Check Render Events, Logs, and the Render status page. Workflow run: $RUN_URL"
+            echo 'new_issue=true' >> "$GITHUB_OUTPUT"
           fi
+      - name: Send one failed-run notification for a new outage
+        if: steps.alert.outputs.new_issue == 'true'
+        run: |
           exit 1
       - name: Close outage issue after recovery
         if: steps.probe.outcome == 'success'
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          existing=$(gh issue list --state open --search 'in:title "Site availability alert: musiclifestudios.work"' --json number,title --jq '.[] | select(.title == "Site availability alert: musiclifestudios.work") | .number' | head -n 1)
+          existing=$(gh issue list --state open --limit 1000 --json number,title --jq '.[] | select(.title == "Confirmed site outage: musiclifestudios.work") | .number' | head -n 1)
           if [ -n "$existing" ]; then
-            gh issue close "$existing" --comment 'The public site and database readiness checks are passing again.'
+            gh issue close "$existing"
           fi
