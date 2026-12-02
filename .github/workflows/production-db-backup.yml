@@ -1,0 +1,75 @@
+name: Production database backup
+
+on:
+  schedule:
+    - cron: "23 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: production-db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.event_name == 'workflow_dispatch' || vars.PRODUCTION_DB_BACKUP_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Export PostgreSQL 18 database
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          set -euo pipefail
+          test -n "$BACKUP_DATABASE_URL"
+          filename="music-life-studios-production-$(date -u +%Y%m%dT%H%M%SZ).dump"
+          echo "BACKUP_FILE=$RUNNER_TEMP/$filename" >> "$GITHUB_ENV"
+          if ! docker run --rm \
+            --env BACKUP_DATABASE_URL \
+            --mount "type=bind,src=$RUNNER_TEMP,dst=/backup" \
+            postgres:18 \
+            sh -c 'pg_dump --no-password --dbname="$BACKUP_DATABASE_URL" --format=custom --compress=9 --no-owner --no-acl --file="/backup/$1" && pg_restore --list "/backup/$1" >/dev/null' sh "$filename" \
+            >/dev/null 2>&1; then
+            echo 'Database export or archive check failed.' >&2
+            exit 1
+          fi
+      - name: Upload to dedicated private R2 bucket
+        env:
+          BACKUP_R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
+          BACKUP_R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+        run: node scripts/upload-production-db-backup.mjs "$BACKUP_FILE"
+      - name: Remove local dump from runner
+        if: always()
+        run: |
+          if [ -n "${BACKUP_FILE:-}" ]; then rm -f -- "$BACKUP_FILE"; fi
+      - name: Open one backup failure issue
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Production database backup failed'
+          existing=$(gh issue list --state open --limit 1000 --json number,title --jq '.[] | select(.title == "Production database backup failed") | .number' | head -n 1)
+          if [ -z "$existing" ]; then
+            gh issue create --title "$title" --body "A scheduled production database backup failed. Review the restricted workflow run: $RUN_URL"
+          fi
+      - name: Close backup failure issue after success
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          existing=$(gh issue list --state open --limit 1000 --json number,title --jq '.[] | select(.title == "Production database backup failed") | .number' | head -n 1)
+          if [ -n "$existing" ]; then gh issue close "$existing"; fi
