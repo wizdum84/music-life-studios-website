@@ -2,10 +2,9 @@ import "dotenv/config";
 import express, { type Request, Response, NextFunction } from "express";
 import helmet from "helmet";
 import rateLimit from "express-rate-limit";
-import { randomUUID } from "node:crypto";
 import { registerRoutes } from "./routes";
 import { pool } from "./db";
-import { operationalLog } from "./observability";
+import { operationalLog, safeRequestId } from "./observability";
 import { recordSecuritySignal } from "./services/security-signals";
 import { validateProductionConfiguration } from "./runtime-config";
 import { startBookingEmailWorker } from "./services/booking-email-worker";
@@ -65,7 +64,7 @@ const authLimiter = rateLimit({
 });
 
 app.use((req, res, next) => {
-  const requestId = req.get("x-request-id") || randomUUID();
+  const requestId = safeRequestId(req.get("x-request-id"));
   res.setHeader("X-Request-Id", requestId);
   res.locals.requestId = requestId;
   next();
