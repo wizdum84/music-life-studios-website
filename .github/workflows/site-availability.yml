@@ -1,0 +1,45 @@
+name: Production site availability
+
+on:
+  schedule:
+    # A 30-minute gap lets the Free web service sleep; monitoring does not keep it awake.
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check public site and database readiness
+        id: probe
+        continue-on-error: true
+        run: node scripts/monitor-site.mjs
+      - name: Open one outage issue
+        if: steps.probe.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title='Site availability alert: musiclifestudios.work'
+          existing=$(gh issue list --state open --search 'in:title "Site availability alert: musiclifestudios.work"' --json number,title --jq '.[] | select(.title == "Site availability alert: musiclifestudios.work") | .number' | head -n 1)
+          if [ -z "$existing" ]; then
+            gh issue create --title "$title" --assignee wizdum84 --body "The public site or its database readiness check failed twice. Check Render Events, Logs, and the Render status page. Workflow run: $RUN_URL"
+          fi
+          exit 1
+      - name: Close outage issue after recovery
+        if: steps.probe.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          existing=$(gh issue list --state open --search 'in:title "Site availability alert: musiclifestudios.work"' --json number,title --jq '.[] | select(.title == "Site availability alert: musiclifestudios.work") | .number' | head -n 1)
+          if [ -n "$existing" ]; then
+            gh issue close "$existing" --comment 'The public site and database readiness checks are passing again.'
+          fi
