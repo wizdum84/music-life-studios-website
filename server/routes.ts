@@ -31,6 +31,7 @@ import { issueFeedbackToken, verifyFeedbackToken } from "./services/feedback-lin
 import { sendBeatLicenseDeliveryReadyEmail, sendBeatLicensePaymentEmails, sendBeatLicenseRequestEmails, sendMembershipConfirmationEmail, verifyEmailConnection } from "./services/email";
 import { setupAuth } from "./auth";
 import { buildObjectKey, createPrivateDownloadUrl, deleteObject, putPrivateObject, putPublicObject } from "./services/object-storage";
+import { inspectUpload } from "./services/upload-security";
 import { membershipPatchFromStripeSubscription } from "./services/membership-stripe-state";
 import { stripeInvoiceIsRenewal, stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId } from "./services/membership-stripe-invoice";
 import { benefitBalanceExpiresAt, calculateRenewalBenefitTransition } from "./services/membership-benefits";
@@ -44,6 +45,10 @@ const commerceMode = String(
 ).trim().toLowerCase();
 const beatCheckoutEnabled = commerceMode === "full" || commerceMode === "beats";
 const membershipEnrollmentEnabled = commerceMode === "full" || commerceMode === "memberships";
+function rejectInvalidUpload(res: Response, error: string) {
+  res.locals.invalidUpload = true;
+  return res.status(400).json({ error });
+}
 const beatDeliverableUpload = multer({
   dest: path.join(tmpdir(), "music-life-studios-uploads"),
   limits: { fileSize: 1024 * 1024 * 1024, files: 1 },
@@ -1316,6 +1321,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const beat = await storage.getBeat(Number(req.params.id));
       if (!beat) throw new Error("Beat not found");
+      if (!await inspectUpload(uploadedFile.path, uploadedFile.originalname, [".mp3", ".wav", ".aiff", ".aif"])) {
+        return rejectInvalidUpload(res, "The beat file does not match its audio format");
+      }
 
       await Promise.all([
         createBeatPreview(uploadedFile.path, previewPath),
@@ -1378,8 +1386,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!beat) return res.status(404).json({ error: "Beat not found" });
       const licenseType = String(req.body.licenseType || "basic");
       if (!["basic", "premium", "exclusive"].includes(licenseType)) return res.status(400).json({ error: "Select a valid license tier" });
+      const safeUpload = await inspectUpload(uploadedFile.path, uploadedFile.originalname, [".mp3", ".wav", ".aiff", ".aif", ".zip"]);
+      if (!safeUpload) return rejectInvalidUpload(res, "The deliverable file does not match its format");
       objectKey = buildObjectKey("beats", String(beat.id), "deliverables", licenseType, `${Date.now()}-${uploadedFile.originalname}`);
-      await putPrivateObject(objectKey, createReadStream(uploadedFile.path), uploadedFile.mimetype || "application/octet-stream");
+      await putPrivateObject(objectKey, createReadStream(uploadedFile.path), safeUpload.contentType);
       const metadata = beat.metadata && typeof beat.metadata === "object" ? beat.metadata as Record<string, unknown> : {};
       const existingDeliverables = metadata.deliverables && typeof metadata.deliverables === "object"
         ? metadata.deliverables as Record<string, unknown>
@@ -1415,8 +1425,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const beatId = Number(req.params.id);
       const beat = await storage.getBeat(beatId);
       if (!beat) return res.status(404).json({ error: "Beat not found" });
+      const safeUpload = await inspectUpload(uploadedFile.path, uploadedFile.originalname, [".mp3", ".wav"]);
+      if (!safeUpload) return rejectInvalidUpload(res, "The preview file does not match its audio format");
       objectKey = buildObjectKey("beats", String(beat.id), "previews", `${Date.now()}-${uploadedFile.originalname}`);
-      const stored = await putPublicObject(objectKey, createReadStream(uploadedFile.path), uploadedFile.mimetype || "audio/mpeg");
+      const stored = await putPublicObject(objectKey, createReadStream(uploadedFile.path), safeUpload.contentType);
       if (!stored.url) throw new Error("Public media URL is not configured");
       const updated = await storage.updateBeat(beat.id, { previewUrl: stored.url });
       if (!updated) throw new Error("Beat record could not be updated");
@@ -1436,8 +1448,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const beat = await storage.getBeat(Number(req.params.id));
       if (!beat) return res.status(404).json({ error: "Beat not found" });
+      const safeUpload = await inspectUpload(uploadedFile.path, uploadedFile.originalname, [".jpg", ".jpeg", ".png", ".webp"]);
+      if (!safeUpload) return rejectInvalidUpload(res, "The cover file does not match its image format");
       objectKey = buildObjectKey("beats", String(beat.id), "covers", `${Date.now()}-${uploadedFile.originalname}`);
-      const stored = await putPublicObject(objectKey, createReadStream(uploadedFile.path), uploadedFile.mimetype || "image/png");
+      const stored = await putPublicObject(objectKey, createReadStream(uploadedFile.path), safeUpload.contentType);
       if (!stored.url) throw new Error("Public media URL is not configured");
       const updated = await storage.updateBeat(beat.id, { imageUrl: stored.url });
       if (!updated) throw new Error("Beat record could not be updated");
@@ -1795,6 +1809,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const loggedInOwner = req.isAuthenticated() && (req.user!.role === "admin" || booking.userId === req.user!.id);
       const tokenOwner = token && token.bookingId === booking.id && token.email === booking.email.toLowerCase();
       if (!loggedInOwner && !tokenOwner) return res.status(403).json({ error: "Upload authorization is invalid or expired" });
+      const metadata = booking.paymentMetadata && typeof booking.paymentMetadata === "object" ? booking.paymentMetadata as Record<string, unknown> : {};
+      const currentUploads = Array.isArray(metadata.customerUploads) ? metadata.customerUploads : [];
+      if (currentUploads.length >= 10) return res.status(400).json({ error: "This booking already has the maximum number of uploaded files" });
       res.locals.uploadBooking = booking;
       next();
     } catch (error) {
@@ -1809,17 +1826,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const kind = String(req.body.kind || "source-audio");
       if (!['reference-audio', 'source-audio'].includes(kind)) return res.status(400).json({ error: "Select a valid upload type" });
+      const safeUpload = await inspectUpload(uploadedFile.path, uploadedFile.originalname, [".mp3", ".wav", ".aiff", ".aif", ".zip"]);
+      if (!safeUpload) return rejectInvalidUpload(res, "The uploaded file does not match its audio or ZIP format");
       const metadata = booking.paymentMetadata && typeof booking.paymentMetadata === "object" ? booking.paymentMetadata as Record<string, unknown> : {};
       const currentUploads = Array.isArray(metadata.customerUploads) ? metadata.customerUploads as Array<Record<string, unknown>> : [];
       if (currentUploads.length >= 10) return res.status(400).json({ error: "This booking already has the maximum number of uploaded files" });
 
       objectKey = buildObjectKey("bookings", String(booking.id), "customer-uploads", kind, `${Date.now()}-${uploadedFile.originalname}`);
-      await putPrivateObject(objectKey, createReadStream(uploadedFile.path), uploadedFile.mimetype || "application/octet-stream");
+      await putPrivateObject(objectKey, createReadStream(uploadedFile.path), safeUpload.contentType);
       const uploadRecord = {
         key: objectKey,
         name: uploadedFile.originalname,
         size: uploadedFile.size,
-        contentType: uploadedFile.mimetype || "application/octet-stream",
+        contentType: safeUpload.contentType,
         kind,
         uploadedAt: new Date().toISOString(),
       };

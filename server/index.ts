@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { registerRoutes } from "./routes";
 import { pool } from "./db";
 import { operationalLog } from "./observability";
+import { recordSecuritySignal } from "./services/security-signals";
 import { validateProductionConfiguration } from "./runtime-config";
 import { startBookingEmailWorker } from "./services/booking-email-worker";
 import { startBookingLifecycleWorker } from "./services/booking-lifecycle";
@@ -57,6 +58,10 @@ const authLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   message: { message: "Too many authentication attempts. Please try again later." },
+  handler: (req, res) => {
+    recordSecuritySignal("auth_rate_limit", req.ip);
+    res.status(429).json({ message: "Too many authentication attempts. Please try again later." });
+  },
 });
 
 app.use((req, res, next) => {
@@ -104,6 +109,7 @@ app.use((req, res, next) => {
   const requestOrigin = `${req.protocol}://${req.get("host")}`.replace(/\/$/, "");
   const localOrigin = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   if (origin === configuredOrigin || origin === requestOrigin || (!isProduction && localOrigin)) return next();
+  recordSecuritySignal("blocked_origin", req.ip);
   return res.status(403).json({ message: "Request origin is not allowed" });
 });
 
@@ -112,6 +118,9 @@ app.use((req, res, next) => {
   const path = req.path;
   res.on("finish", () => {
     if (path.startsWith("/api")) {
+      if (path === "/api/login" && res.statusCode === 401) recordSecuritySignal("login_failure", req.ip);
+      if (path === "/api/login/mfa" && res.statusCode === 401) recordSecuritySignal("mfa_failure", req.ip);
+      if (res.locals.invalidUpload) recordSecuritySignal("invalid_upload", req.ip);
       operationalLog(res.statusCode >= 500 ? "error" : res.statusCode >= 400 ? "warn" : "info", "http_request", {
         requestId: res.locals.requestId,
         method: req.method,
