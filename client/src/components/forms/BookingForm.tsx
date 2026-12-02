@@ -54,7 +54,7 @@ import { StripePaymentForm } from "@/components/forms/StripePaymentForm";
 // Form schema
 const formSchema = z.object({
   serviceId: z.number({
-    required_error: "Please select a service",
+    error: "Please select a service",
   }),
   name: z.string().min(2, {
     message: "Artist or stage name must be at least 2 characters",
@@ -64,13 +64,13 @@ const formSchema = z.object({
   }),
   phone: z.string().optional(),
   date: z.string({
-    required_error: "Please select a date and time",
+    error: "Please select a date and time",
   }),
   timeSlotId: z.number({
-    required_error: "Please select a time slot",
+    error: "Please select a time slot",
   }),
   duration: z.number({
-    required_error: "Please select a duration",
+    error: "Please select a duration",
   }),
   details: z.string().optional(),
   amount: z.number(),

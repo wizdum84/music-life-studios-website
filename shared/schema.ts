@@ -262,7 +262,7 @@ export const insertBeatSchema = createInsertSchema(beats)
     producerName: z.string().trim().optional(),
     musicalKey: z.string().trim().optional(),
     durationSeconds: z.number().int().min(1).optional(),
-    metadata: z.record(z.unknown()).optional(),
+    metadata: z.record(z.string(), z.unknown()).optional(),
   });
 
 // Beat purchases

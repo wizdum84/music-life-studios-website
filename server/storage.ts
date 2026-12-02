@@ -1637,7 +1637,7 @@ class MemoryStorage implements IStorage {
   async getBeatsByGenre(genre: string) { return this.beatsData.filter((beat) => beat.genre === genre); }
   async getBeat(id: number) { return this.beatsData.find((beat) => beat.id === id); }
   async createBeat(beat: InsertBeat) {
-    const newBeat = { id: this.nextId("beats"), imageUrl: null, contractUrl: null, tags: null, featured: false, availabilityStatus: "available_nonexclusive", availabilityUpdatedAt: null, starterRewardEligible: true, commercialLeaseEligible: true, contentIdRestricted: true, licenseVersion: 1, isrcCode: null, catalogNumber: null, producerName: null, musicalKey: null, durationSeconds: null, metadata: null, createdAt: new Date(), licensingOptions: {}, ...beat } as Beat;
+    const newBeat = { id: this.nextId("beats"), imageUrl: null, contractUrl: null, tags: null, featured: false, availabilityStatus: "available_nonexclusive", availabilityUpdatedAt: null, starterRewardEligible: true, commercialLeaseEligible: true, contentIdRestricted: true, licenseVersion: 1, isrcCode: null, catalogNumber: null, producerName: null, musicalKey: null, durationSeconds: null, metadata: null, createdAt: new Date(), ...beat } as Beat;
     this.beatsData.push(newBeat);
     return newBeat;
   }
