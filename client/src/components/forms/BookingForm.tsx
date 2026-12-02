@@ -510,8 +510,12 @@ export default function BookingForm({
           const body = new FormData();
           body.append("file", file);
           body.append("kind", kind);
-          if (paymentBooking.uploadToken) body.append("uploadToken", paymentBooking.uploadToken);
-          const response = await fetch(`/api/bookings/${paymentBooking.id}/uploads`, { method: "POST", body, credentials: "include" });
+          const response = await fetch(`/api/bookings/${paymentBooking.id}/uploads`, {
+            method: "POST",
+            body,
+            credentials: "include",
+            headers: paymentBooking.uploadToken ? { "x-booking-upload-token": paymentBooking.uploadToken } : {},
+          });
           const result = await response.json().catch(() => ({}));
           if (!response.ok) throw new Error(result.error || `Unable to upload ${file.name}`);
         };

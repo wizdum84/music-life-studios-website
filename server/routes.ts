@@ -1785,17 +1785,27 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  app.post("/api/bookings/:id/uploads", bookingAudioUpload.single("file"), async (req, res) => {
+  app.post("/api/bookings/:id/uploads", async (req, res, next) => {
+    try {
+      const bookingId = Number(req.params.id);
+      if (!Number.isSafeInteger(bookingId) || bookingId <= 0) return res.status(404).json({ error: "Booking not found" });
+      const booking = await storage.getBooking(bookingId);
+      if (!booking) return res.status(404).json({ error: "Booking not found" });
+      const token = verifyBookingUploadToken(req.get("x-booking-upload-token"));
+      const loggedInOwner = req.isAuthenticated() && (req.user!.role === "admin" || booking.userId === req.user!.id);
+      const tokenOwner = token && token.bookingId === booking.id && token.email === booking.email.toLowerCase();
+      if (!loggedInOwner && !tokenOwner) return res.status(403).json({ error: "Upload authorization is invalid or expired" });
+      res.locals.uploadBooking = booking;
+      next();
+    } catch (error) {
+      next(error);
+    }
+  }, bookingAudioUpload.single("file"), async (req, res) => {
     const uploadedFile = req.file;
     if (!uploadedFile) return res.status(400).json({ error: "Select an audio file" });
     let objectKey: string | null = null;
     try {
-      const booking = await storage.getBooking(Number(req.params.id));
-      if (!booking) return res.status(404).json({ error: "Booking not found" });
-      const token = verifyBookingUploadToken(String(req.body.uploadToken || req.get("x-booking-upload-token") || ""));
-      const loggedInOwner = req.isAuthenticated() && (req.user!.role === "admin" || booking.userId === req.user!.id);
-      const tokenOwner = token && token.bookingId === booking.id && token.email === booking.email.toLowerCase();
-      if (!loggedInOwner && !tokenOwner) return res.status(403).json({ error: "Upload authorization is invalid or expired" });
+      const booking = res.locals.uploadBooking;
 
       const kind = String(req.body.kind || "source-audio");
       if (!['reference-audio', 'source-audio'].includes(kind)) return res.status(400).json({ error: "Select a valid upload type" });
