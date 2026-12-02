@@ -32,6 +32,7 @@ import { sendBeatLicenseDeliveryReadyEmail, sendBeatLicensePaymentEmails, sendBe
 import { setupAuth } from "./auth";
 import { buildObjectKey, createPrivateDownloadUrl, deleteObject, putPrivateObject, putPublicObject } from "./services/object-storage";
 import { inspectUpload } from "./services/upload-security";
+import { publicServerError } from "./services/safe-errors";
 import { membershipPatchFromStripeSubscription } from "./services/membership-stripe-state";
 import { stripeInvoiceIsRenewal, stripeInvoiceServicePeriod, stripeInvoiceSubscriptionId } from "./services/membership-stripe-invoice";
 import { benefitBalanceExpiresAt, calculateRenewalBenefitTransition } from "./services/membership-benefits";
@@ -1211,7 +1212,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const isAdmin = req.user?.role === "admin";
       res.json(beats.filter((beat) => isAdmin || beat.availabilityStatus !== "draft").map((beat) => serializePublicBeat(beat, isAdmin)));
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1222,7 +1223,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const isAdmin = req.user?.role === "admin";
       res.json(beats.filter((beat) => isAdmin || beat.availabilityStatus !== "draft").map((beat) => serializePublicBeat(beat, isAdmin)));
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1234,7 +1235,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const isAdmin = req.user?.role === "admin";
       res.json(beats.filter((beat) => isAdmin || beat.availabilityStatus !== "draft").map((beat) => serializePublicBeat(beat, isAdmin)));
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
 
@@ -1253,7 +1254,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         activeNonexclusiveLicenses: purchases.filter((purchase) => purchase.nonexclusive && purchase.licenseStatus === "active").length,
       });
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1267,7 +1268,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       res.json(serializePublicBeat(beat, req.user?.role === "admin"));
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1279,7 +1280,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json(beat);
     } catch (error: any) {
       if (error instanceof ZodError) return res.status(400).json({ error: fromZodError(error).message });
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
 
@@ -1316,7 +1317,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(beat);
     } catch (error: any) {
       if (error instanceof ZodError) return res.status(400).json({ error: fromZodError(error).message });
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
 
@@ -1386,7 +1387,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       if (masterObjectKey) await deleteObject("private", masterObjectKey).catch(() => undefined);
       if (previewObjectKey) await deleteObject("public", previewObjectKey).catch(() => undefined);
-      res.status(error?.message === "Beat not found" ? 404 : 500).json({ error: error.message || "Unable to process the beat" });
+      res.status(error?.message === "Beat not found" ? 404 : 500).json({
+        error: error?.message === "Beat not found" ? "Beat not found" : publicServerError(error, "Unable to process the beat"),
+      });
     } finally {
       await Promise.all([
         rm(uploadedFile.path, { force: true }).catch(() => undefined),
@@ -1431,7 +1434,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
     } catch (error: any) {
       if (objectKey) await deleteObject("private", objectKey).catch(() => undefined);
-      res.status(500).json({ error: error.message || "Unable to store beat deliverable" });
+      res.status(500).json({ error: publicServerError(error, "Unable to store beat deliverable") });
     } finally {
       await rm(uploadedFile.path, { force: true }).catch(() => undefined);
     }
@@ -1455,7 +1458,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json({ beatId: beat.id, fileName: uploadedFile.originalname, size: uploadedFile.size, previewUrl: updated.previewUrl });
     } catch (error: any) {
       if (objectKey) await deleteObject("public", objectKey).catch(() => undefined);
-      res.status(500).json({ error: error.message || "Unable to store beat preview" });
+      res.status(500).json({ error: publicServerError(error, "Unable to store beat preview") });
     } finally {
       await rm(uploadedFile.path, { force: true }).catch(() => undefined);
     }
@@ -1478,7 +1481,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json({ beatId: beat.id, imageUrl: updated.imageUrl });
     } catch (error: any) {
       if (objectKey) await deleteObject("public", objectKey).catch(() => undefined);
-      res.status(500).json({ error: error.message || "Unable to store cover artwork" });
+      res.status(500).json({ error: publicServerError(error, "Unable to store cover artwork") });
     } finally {
       await rm(uploadedFile.path, { force: true }).catch(() => undefined);
     }
@@ -1494,7 +1497,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       res.status(204).end();
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1539,7 +1542,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const purchases = await storage.getAllBeatPurchases();
       res.json(purchases);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
 
@@ -1554,7 +1557,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.deleteBeatPurchase(purchase.id);
       res.status(204).send();
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1651,7 +1654,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (createdPurchase) {
         await storage.updateBeatPurchaseContract(createdPurchase.id, true, { licenseStatus: "checkout_failed" } as any).catch(() => undefined);
       }
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1665,7 +1668,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const purchases = await storage.getBeatPurchasesByEmail(email);
       res.json(purchases);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
 
@@ -1683,7 +1686,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }));
       res.json(rows);
     } catch (error: any) {
-      res.status(500).json({ error: error.message || "Failed to load beat license requests" });
+      res.status(500).json({ error: publicServerError(error, "Failed to load beat license requests") });
     }
   });
 
@@ -1708,7 +1711,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.setHeader("Cache-Control", "no-store");
       res.json({ url, expiresInSeconds: 10 * 60 });
     } catch (error: any) {
-      res.status(500).json({ error: error.message || "Unable to create secure download" });
+      res.status(500).json({ error: publicServerError(error, "Unable to create secure download") });
     }
   });
 
@@ -1720,7 +1723,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const purchase = await activateBeatLicenseCheckout(checkout, req.user!.id);
       res.json(purchase);
     } catch (error: any) {
-      res.status(400).json({ error: error.message || "Unable to verify beat license payment" });
+      res.status(400).json({ error: publicServerError(error, "Unable to verify beat license payment") });
     }
   });
   
@@ -1735,7 +1738,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       res.json(purchase);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1749,7 +1752,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       res.json(purchase);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -1866,7 +1869,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.status(201).json({ name: uploadRecord.name, size: uploadRecord.size, kind: uploadRecord.kind });
     } catch (error: any) {
       if (objectKey) await deleteObject("private", objectKey).catch(() => undefined);
-      res.status(500).json({ error: error.message || "Unable to store customer audio" });
+      res.status(500).json({ error: publicServerError(error, "Unable to store customer audio") });
     } finally {
       await rm(uploadedFile.path, { force: true }).catch(() => undefined);
     }
@@ -1884,7 +1887,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const downloadUrl = await createPrivateDownloadUrl(upload.key, 10 * 60, typeof upload.name === "string" ? upload.name : "customer-audio");
       res.json({ url: downloadUrl, expiresInSeconds: 600 });
     } catch (error: any) {
-      res.status(500).json({ error: error.message || "Unable to prepare the download" });
+      res.status(500).json({ error: publicServerError(error, "Unable to prepare the download") });
     }
   });
   
@@ -1976,7 +1979,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error: any) {
       res.status(500).json({ 
         message: "Error fetching booking payment status", 
-        error: error.message 
+        error: publicServerError(error, "Unable to load payment status"),
       });
     }
   });
@@ -2177,7 +2180,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ clientSecret: intent.client_secret, paymentIntentId: intent.id, amountCents });
     } catch (error: any) {
       console.error("Error creating Stripe payment intent:", error);
-      res.status(500).json({ message: process.env.NODE_ENV === "production" ? "Unable to start Stripe payment" : (error.message || "Unable to start Stripe payment") });
+      res.status(500).json({ message: publicServerError(error, "Unable to start Stripe payment") });
     }
   });
 
@@ -2209,7 +2212,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json({ success: true, paymentIntentId: intent.id, booking: updatedBooking });
     } catch (error: any) {
       console.error("Error completing Stripe payment:", error);
-      res.status(500).json({ message: process.env.NODE_ENV === "production" ? "Unable to verify Stripe payment" : (error.message || "Unable to verify Stripe payment") });
+      res.status(500).json({ message: publicServerError(error, "Unable to verify Stripe payment") });
     }
   });
 
@@ -2249,7 +2252,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       });
       res.json({ success: true, refund: { id: refund.id, amount: refund.amount, status: refund.status }, booking: updatedBooking });
     } catch (error: any) {
-      res.status(500).json({ message: process.env.NODE_ENV === "production" ? "Error processing refund" : (error.message || "Error processing refund") });
+      res.status(500).json({ message: publicServerError(error, "Error processing refund") });
     }
   });
 
@@ -2617,7 +2620,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const url = await createPrivateDownloadUrl(objectKey, 10 * 60, filename);
       res.json({ url, expiresInSeconds: 600 });
     } catch (error: any) {
-      res.status(500).json({ message: error.message || "Unable to prepare the signed agreement download" });
+      res.status(500).json({ message: publicServerError(error, "Unable to prepare the signed agreement download") });
     }
   });
   
@@ -2694,7 +2697,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.status(201).json(slots);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2717,7 +2720,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         res.status(404).json({ message: "No available time slots found in specified range" });
       }
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2759,7 +2762,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const feedbacks = await storage.getAllFeedbacks();
       res.json(feedbacks);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2775,7 +2778,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.json(feedback);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2788,7 +2791,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         .filter((feedback) => feedback.status === "active")
         .map(({ id, name, rating, comment, serviceType, createdAt }) => ({ id, name, rating, comment, serviceType, createdAt })));
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2798,7 +2801,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const stats = await storage.getFeedbackStats();
       res.json(stats);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2824,7 +2827,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       res.status(201).json(newFeedback);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2846,7 +2849,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const updatedFeedback = await storage.updateFeedbackStatus(id, status);
       res.json(updatedFeedback);
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
   
@@ -2863,7 +2866,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       await storage.deleteFeedback(id);
       res.status(204).send();
     } catch (error: any) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
     }
   });
 
@@ -3726,7 +3729,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(await getMembershipAccountPayload(req.user!.id));
     } catch (error: any) {
       console.error("Error completing membership checkout:", error);
-      res.status(500).json({ error: error.message || "Failed to verify membership checkout" });
+      res.status(500).json({ error: publicServerError(error, "Failed to verify membership checkout") });
     }
   });
 
