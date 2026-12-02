@@ -19,6 +19,10 @@
 
 ## Backup gap and next action
 
-The six-hour history and one manual snapshot do not provide recurring, independent backups. To close this gap, either enable Neon scheduled snapshots on a paid plan or configure a scheduled `pg_dump` to a separate private backup store. The latter requires narrowly scoped access to the production database and backup storage, a protected destination, a retention rule, failure alerts, and a test restore. Do not put credentials or database dumps in this repository or application logs.
+The six-hour history and one manual snapshot do not provide recurring, independent backups. The proposed GitHub Actions job in `.github/workflows/production-db-backup.yml` exports PostgreSQL 18 in custom format, verifies that the archive can be listed, uploads it to a dedicated private R2 bucket, checks the stored size, and opens one GitHub issue if a run fails. It is gated by `PRODUCTION_DB_BACKUP_ENABLED` and must remain disabled until the first manual run succeeds.
+
+The job requires a new production database role limited to read access and a separate R2 token scoped only to the backup bucket. Store the connection URL and R2 access values as GitHub Actions secrets named `BACKUP_DATABASE_URL`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_BUCKET`, `BACKUP_R2_ACCESS_KEY_ID`, and `BACKUP_R2_SECRET_ACCESS_KEY`. Never put their values in repository files, issues, or logs. Do not reuse the site's media-storage token.
+
+After the first successful manual run, check the object in R2 and perform an isolated test restore. Then enable the repository variable `PRODUCTION_DB_BACKUP_ENABLED=true` and configure the backup bucket's object lifecycle for the agreed retention period. This lifecycle permanently removes older copies, so confirm the period before activating it. Monitor at least the next scheduled run.
 
 The current manual snapshot gives a recovery point, but its age increases each day. Confirm the backup approach before considering this phase complete.
