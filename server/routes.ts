@@ -28,7 +28,7 @@ import { queueBookingEmails } from "./services/booking-email-worker";
 import { reconcileBookingLifecycle } from "./services/booking-lifecycle";
 import { issuePaymentLinkToken, verifyPaymentLinkToken } from "./services/payment-links";
 import { issueFeedbackToken, verifyFeedbackToken } from "./services/feedback-links";
-import { sendBeatLicenseDeliveryReadyEmail, sendBeatLicensePaymentEmails, sendBeatLicenseRequestEmails, sendMembershipConfirmationEmail, verifyEmailConnection } from "./services/email";
+import { sendBeatLicenseDeliveryReadyEmail, sendBeatLicensePaymentEmails, sendBeatLicenseRequestEmails, sendMembershipConfirmationEmail, sendSecurityAlertEmail, verifyEmailConnection } from "./services/email";
 import { setupAuth } from "./auth";
 import { buildObjectKey, createPrivateDownloadUrl, deleteObject, putPrivateObject, putPublicObject } from "./services/object-storage";
 import { inspectUpload } from "./services/upload-security";
@@ -1095,6 +1095,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Transactional email connection verification failed:", error);
       res.status(503).json({ ok: false, message: "Transactional email connection could not be verified" });
+    }
+  });
+
+  let lastSecurityAlertTestAt = 0;
+  let securityAlertTestInFlight = false;
+  app.post("/api/admin/security/alert-test", requireAdmin, async (_req, res) => {
+    if (securityAlertTestInFlight || Date.now() - lastSecurityAlertTestAt < 60 * 60_000) {
+      return res.status(429).json({ message: "A security alert test was already sent within the last hour." });
+    }
+    securityAlertTestInFlight = true;
+    try {
+      const sent = await sendSecurityAlertEmail({ test: true });
+      if (!sent) return res.status(503).json({ message: "Security alert email is not configured." });
+      lastSecurityAlertTestAt = Date.now();
+      return res.json({ ok: true, message: "Security alert test accepted by the email service." });
+    } catch (error) {
+      console.error("Security alert test delivery failed:", error);
+      return res.status(503).json({ message: "Security alert test could not be sent." });
+    } finally {
+      securityAlertTestInFlight = false;
     }
   });
   

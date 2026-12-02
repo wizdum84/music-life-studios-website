@@ -298,15 +298,18 @@ export async function sendMissingMembershipRewardAlert(
   return true;
 }
 
-export async function sendSecurityAlertEmail(details: { signal: string; count: number; sourceFingerprint: string }) {
+export async function sendSecurityAlertEmail(details: { signal: string; count: number; sourceFingerprint: string } | { test: true }) {
   const config = mailConfiguration();
   if (!config) return false;
+  const isTest = "test" in details;
   await config.transport.sendMail({
     from: config.from,
     replyTo: config.replyTo,
     to: config.admin,
-    subject: "Repeated blocked activity on Music Life Studios",
-    text: `The site blocked repeated security-related requests.\n\nType: ${details.signal}\nCount in 15 minutes: ${details.count}\nSource fingerprint: ${details.sourceFingerprint}\nTime: ${new Date().toISOString()}\n\nThe source fingerprint identifies a pattern without including an IP address. Review Render logs if the activity continues. No customer action is needed.`,
+    subject: isTest ? "Music Life Studios security alert test" : "Repeated blocked activity on Music Life Studios",
+    text: isTest
+      ? `This is a test of the site's security alert email delivery. No threat was detected.\n\nTime: ${new Date().toISOString()}\n\nMusic Life Studios`
+      : `The site blocked repeated security-related requests.\n\nType: ${details.signal}\nCount in 15 minutes: ${details.count}\nSource fingerprint: ${details.sourceFingerprint}\nTime: ${new Date().toISOString()}\n\nThe source fingerprint identifies a pattern without including an IP address. Review Render logs if the activity continues. No customer action is needed.`,
   });
   return true;
 }

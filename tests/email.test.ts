@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { sendMail } = vi.hoisted(() => ({ sendMail: vi.fn(async () => ({ accepted: ["test@example.com"] })) }));
 vi.mock("nodemailer", () => ({ default: { createTransport: () => ({ sendMail }) } }));
-import { sendWelcomeEmail, sendClientConfirmationEmail, sendEmailVerificationEmail, sendMembershipLifecycleEmail, sendMissingMembershipRewardAlert } from "../server/services/email";
+import { sendWelcomeEmail, sendClientConfirmationEmail, sendEmailVerificationEmail, sendMembershipLifecycleEmail, sendMissingMembershipRewardAlert, sendSecurityAlertEmail } from "../server/services/email";
 import type { Booking } from "../shared/schema";
 
 beforeEach(() => {
@@ -15,6 +15,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("transactional email content", () => {
+  it("labels the security test without claiming a threat and uses the admin recipient", async () => {
+    vi.stubEnv("ADMIN_NOTIFICATION_EMAIL", "admin@example.com");
+    await sendSecurityAlertEmail({ test: true });
+    expect(sendMail).toHaveBeenCalledWith(expect.objectContaining({
+      to: "admin@example.com",
+      subject: "Music Life Studios security alert test",
+      text: expect.stringContaining("No threat was detected"),
+    }));
+  });
   it("uses the ZeptoMail HTTPS API when the Zepto SMTP host is configured", async () => {
     vi.stubEnv("ZOHO_SMTP_HOST", "smtp.zeptomail.com");
     vi.stubEnv("EMAIL_FROM_ADDRESS", "bookings@musiclifestudios.work");

@@ -16,6 +16,7 @@ export default function AdminSecurity() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [emailBusy, setEmailBusy] = useState(false);
+  const [alertBusy, setAlertBusy] = useState(false);
 
   const begin = async () => {
     setBusy(true);
@@ -62,16 +63,33 @@ export default function AdminSecurity() {
     }
   };
 
+  const sendAlertTest = async () => {
+    setAlertBusy(true);
+    try {
+      const response = await apiRequest("POST", "/api/admin/security/alert-test");
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || "Security alert test failed");
+      toast({ title: "Security alert test sent", description: "Check the configured admin inbox for the test message." });
+    } catch (error: any) {
+      toast({ title: "Security alert test failed", description: error.message, variant: "destructive" });
+    } finally {
+      setAlertBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <Card>
         <CardHeader>
           <CardTitle>Transactional Email</CardTitle>
-          <CardDescription>Verify the private SMTP connection without sending a message.</CardDescription>
+          <CardDescription>Check the configured email service, or send one labeled security alert test to the admin inbox.</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="flex flex-wrap gap-2">
           <Button onClick={verifyEmail} disabled={emailBusy}>
             {emailBusy ? "Verifying..." : "Verify Email Connection"}
+          </Button>
+          <Button variant="outline" onClick={sendAlertTest} disabled={alertBusy}>
+            {alertBusy ? "Sending..." : "Send Security Alert Test"}
           </Button>
         </CardContent>
       </Card>
