@@ -19,7 +19,7 @@
 
 ## Backup gap and next action
 
-The six-hour history and one manual snapshot do not provide recurring, independent backups. The proposed GitHub Actions job in `.github/workflows/production-db-backup.yml` exports PostgreSQL 18 in custom format, verifies that the archive can be listed, uploads it to a dedicated private R2 bucket, checks the stored size, and opens one GitHub issue if a run fails. It is gated by `PRODUCTION_DB_BACKUP_ENABLED` and must remain disabled until the first manual run succeeds.
+The six-hour history and one manual snapshot do not provide recurring, independent backups. The GitHub Actions job in `.github/workflows/production-db-backup.yml` exports PostgreSQL 18 in custom format, verifies that the archive can be listed, restores the public schema into an isolated PostgreSQL 18 container, uploads it to a dedicated private R2 bucket, checks the stored size, and opens one GitHub issue if a run fails. It is gated by `PRODUCTION_DB_BACKUP_ENABLED` and must remain disabled until a manual restore check succeeds.
 
 The job requires a new production database role limited to read access and a separate R2 token scoped only to the backup bucket. Store the connection URL and R2 access values as GitHub Actions secrets named `BACKUP_DATABASE_URL`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_BUCKET`, `BACKUP_R2_ACCESS_KEY_ID`, and `BACKUP_R2_SECRET_ACCESS_KEY`. Never put their values in repository files, issues, or logs. Do not reuse the site's media-storage token.
 
