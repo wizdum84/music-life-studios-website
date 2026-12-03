@@ -17,12 +17,17 @@
 5. Inspect the new branch with read-only queries. Compare key table counts and representative records with the incident evidence. Avoid exposing customer data in logs or chat.
 6. Plan the switch only after verifying the recovered branch and the effect on transactions made after the restore point. Coordinate the application connection change and smoke test. Preserve the pre-switch branch until recovery is verified.
 
-## Backup gap and next action
+## Independent daily backup
 
-The six-hour history and one manual snapshot do not provide recurring, independent backups. The GitHub Actions job in `.github/workflows/production-db-backup.yml` exports PostgreSQL 18 in custom format, verifies that the archive can be listed, restores the public schema into an isolated PostgreSQL 18 container, uploads it to a dedicated private R2 bucket, checks the stored size, and opens one GitHub issue if a run fails. It is gated by `PRODUCTION_DB_BACKUP_ENABLED` and must remain disabled until a manual restore check succeeds.
+The GitHub Actions job in `.github/workflows/production-db-backup.yml` runs daily at 08:23 UTC. It exports PostgreSQL 18 in custom format, verifies that the archive can be listed, restores the public schema into an isolated PostgreSQL 18 container, uploads the archive to the dedicated private R2 bucket `music-life-studios-db-backups`, and checks the stored size. Its first restore-tested manual run succeeded on December 2, 2026. Two archives are visible in the private bucket. The repository variable `PRODUCTION_DB_BACKUP_ENABLED=true` is set. A failed run opens one GitHub issue; a successful run closes it.
 
-The job requires a new production database role limited to read access and a separate R2 token scoped only to the backup bucket. Store the connection URL and R2 access values as GitHub Actions secrets named `BACKUP_DATABASE_URL`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_BUCKET`, `BACKUP_R2_ACCESS_KEY_ID`, and `BACKUP_R2_SECRET_ACCESS_KEY`. Never put their values in repository files, issues, or logs. Do not reuse the site's media-storage token.
+The job uses a production database role limited to read access and a separate R2 token scoped only to the backup bucket. The connection URL and R2 access values are GitHub Actions secrets named `BACKUP_DATABASE_URL`, `BACKUP_R2_ENDPOINT`, `BACKUP_R2_BUCKET`, `BACKUP_R2_ACCESS_KEY_ID`, and `BACKUP_R2_SECRET_ACCESS_KEY`. Never put their values in repository files, issues, or logs. Do not reuse the site's media-storage token.
 
-After the first successful manual run, check the object in R2 and perform an isolated test restore. Then enable the repository variable `PRODUCTION_DB_BACKUP_ENABLED=true` and configure the backup bucket's object lifecycle for the agreed retention period. This lifecycle permanently removes older copies, so confirm the period before activating it. Monitor at least the next scheduled run.
+The bucket's 30-day object lifecycle rule is prepared but has not been saved. It will permanently remove older copies. Confirm the rule at action time before activating it. Check the next scheduled GitHub Actions run and confirm a new R2 object appears.
 
-The current manual snapshot gives a recovery point, but its age increases each day. Confirm the backup approach before considering this phase complete.
+## Recover from an independent archive
+
+1. In the private R2 bucket, identify an archive under `production-db/` from before the incident. Preserve its timestamp and download it to a secure temporary location.
+2. Restore it to an isolated PostgreSQL 18 database with `pg_restore --no-owner --no-acl --dbname=<isolated_database> <archive.dump>`. Do not restore directly over production.
+3. Compare table counts and representative records against incident evidence. Check customer, booking, payment, membership, and beat data without exposing private records in logs or chat.
+4. Plan a controlled application connection switch only after reviewing transactions made since the archive timestamp. Keep the old production database available until the restored site passes smoke tests.
