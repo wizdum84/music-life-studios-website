@@ -42,6 +42,31 @@ jobs:
             echo 'Database export or archive check failed.' >&2
             exit 1
           fi
+      - name: Restore public schema into isolated PostgreSQL 18
+        run: |
+          set -euo pipefail
+          container="mls-backup-restore-${GITHUB_RUN_ID}"
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          docker run -d --rm --name "$container" \
+            --env POSTGRES_PASSWORD=restore-only \
+            --mount "type=bind,src=$RUNNER_TEMP,dst=/backup,readonly" \
+            postgres:18 >/dev/null
+          ready=false
+          for i in {1..30}; do
+            if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then ready=true; break; fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then echo 'Isolated restore database did not start.' >&2; exit 1; fi
+          docker exec "$container" createdb -U postgres restorecheck
+          if ! docker exec "$container" pg_restore --exit-on-error --no-owner --no-acl \
+            --schema=public -U postgres -d restorecheck "/backup/$(basename "$BACKUP_FILE")" >/dev/null 2>&1; then
+            echo 'Isolated public-schema restore failed.' >&2
+            exit 1
+          fi
+          tables=$(docker exec "$container" psql -U postgres -d restorecheck -At \
+            -c "SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'")
+          if [ "$tables" -lt 1 ]; then echo 'Isolated restore contained no public tables.' >&2; exit 1; fi
+          echo 'Isolated public-schema restore passed.'
       - name: Upload to dedicated private R2 bucket
         env:
           BACKUP_R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
