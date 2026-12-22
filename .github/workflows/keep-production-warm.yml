@@ -1,0 +1,35 @@
+name: Keep production Render service warm
+
+on:
+  schedule:
+    # Offset from the top of the hour to reduce delayed GitHub starts.
+    - cron: "3,13,23,33,43,53 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-render-warmup
+  cancel-in-progress: false
+
+jobs:
+  warmup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Request production health endpoint
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            body="$(curl --fail --silent --show-error --max-time 90 --header 'Cache-Control: no-cache' 'https://musiclifestudios.work/api/health' || true)"
+            if [[ "$body" == *'"status":"ok"'* && "$body" == *'"service":"music-life-studios"'* ]]; then
+              echo "Production health check succeeded."
+              exit 0
+            fi
+            if [[ "$attempt" -lt 3 ]]; then
+              sleep 20
+            fi
+          done
+          echo "Production health endpoint did not return the expected response." >&2
+          exit 1
