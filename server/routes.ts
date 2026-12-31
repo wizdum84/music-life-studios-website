@@ -39,6 +39,7 @@ import { benefitBalanceExpiresAt, calculateRenewalBenefitTransition } from "./se
 import { queueMembershipLifecycleEmail } from "./services/membership-lifecycle-email-queue";
 import { isOrphanedPendingMembership } from "./services/membership-checkout-state";
 import { getMissingMembershipReward, issueMissingMembershipReward } from "./services/membership-reward-fallback";
+import { getVerifiedBeatSales } from "./services/verified-beat-sales";
 
 const BOOKING_DEPOSIT_RATE = 0.5;
 const commerceMode = String(
@@ -1543,6 +1544,16 @@ export async function registerRoutes(app: Express): Promise<Server> {
       res.json(purchases);
     } catch (error: any) {
       res.status(500).json({ error: publicServerError(error, "This request could not be completed") });
+    }
+  });
+
+  app.get("/api/analytics/beat-sales", requireAdmin, async (_req, res) => {
+    try {
+      const purchases = await storage.getAllBeatPurchases();
+      const sales = await getVerifiedBeatSales(purchases, stripeService.assertStripeConfigured());
+      res.json(sales);
+    } catch (error: any) {
+      res.status(503).json({ error: publicServerError(error, "Verified beat sales are temporarily unavailable") });
     }
   });
 

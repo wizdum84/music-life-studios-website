@@ -15,12 +15,12 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
-import { Booking, Service, Message, Beat, BeatPurchase } from "@shared/schema";
+import { Booking, Service, Message, Beat } from "@shared/schema";
 import { formatPrice } from "@/lib/utils";
 import { 
   BarChart2, LineChart as LineChartIcon, PieChart as PieChartIcon, 
   TrendingUp, Users, Calendar, DollarSign, Music, AlertTriangle,
-  ArrowUpRight, ArrowDownRight, Clipboard, Download, MessageSquare
+  Clipboard, Download, MessageSquare
 } from "lucide-react";
 import { COLORS } from "@/lib/constants";
 
@@ -33,11 +33,17 @@ const TIME_PERIODS = [
   { label: "All Time", value: "all" }
 ];
 
+type VerifiedBeatSale = {
+  purchaseId: number;
+  beatId: number;
+  amountCents: number;
+  paidAt: string;
+};
+
 // KPI Card Component
 const KpiCard = ({ 
   title, 
   value, 
-  change, 
   icon: Icon,
   trend = "neutral",
   description,
@@ -45,7 +51,6 @@ const KpiCard = ({
 }: { 
   title: string;
   value: string | number;
-  change?: number;
   icon: React.ElementType;
   trend?: "up" | "down" | "neutral";
   description?: string;
@@ -64,12 +69,6 @@ const KpiCard = ({
       </CardHeader>
       <CardContent>
         <div className="text-2xl font-bold">{value}</div>
-        {change !== undefined && (
-          <p className={`text-xs flex items-center mt-1 ${trend === "up" ? "text-green-600" : trend === "down" ? "text-red-600" : "text-muted-foreground"}`}>
-            {trend === "up" ? <ArrowUpRight size={14} className="mr-1" /> : trend === "down" ? <ArrowDownRight size={14} className="mr-1" /> : null}
-            {change > 0 ? "+" : ""}{change.toFixed(1)}% from previous period
-          </p>
-        )}
         {description && <p className="text-xs text-muted-foreground mt-1">{description}</p>}
       </CardContent>
     </Card>
@@ -128,8 +127,8 @@ export default function Analytics() {
     queryKey: ['/api/beats'],
   });
   
-  const { data: beatPurchases = [] } = useQuery<BeatPurchase[]>({
-    queryKey: ['/api/beat-purchases'],
+  const { data: verifiedBeatSales = [], isError: beatSalesUnavailable } = useQuery<VerifiedBeatSale[]>({
+    queryKey: ['/api/analytics/beat-sales'],
   });
   
   // Calculate date thresholds based on selected period
@@ -162,6 +161,8 @@ export default function Analytics() {
   
   // Filtered data based on selected period
   const filteredBookings = filterDataByPeriod(bookings);
+  const filteredMessages = filterDataByPeriod(messages);
+  const filteredBeatSales = verifiedBeatSales.filter(sale => new Date(sale.paidAt) >= getDateThreshold());
   
   // Calculate KPI data
   const calculateKpis = () => {
@@ -183,8 +184,8 @@ export default function Analytics() {
     }, 0);
     
     // Beat sales revenue
-    const beatSalesRevenue = beatPurchases.reduce((acc, purchase) => {
-      return acc + purchase.price;
+    const beatSalesRevenue = filteredBeatSales.reduce((acc, sale) => {
+      return acc + sale.amountCents;
     }, 0);
     
     // Combined revenue
@@ -205,17 +206,10 @@ export default function Analytics() {
     const cancelledBookings = filteredBookings.filter(b => b.status === 'cancelled').length;
     
     // Beat sales count
-    const beatSalesCount = beatPurchases.length;
+    const beatSalesCount = filteredBeatSales.length;
     
     // New inquiries/messages
-    const newInquiries = messages.length;
-    
-    // TODO: Calculate changes from previous period for trends
-    // For now, use placeholder values
-    const revenueChange = 12.5;
-    const bookingsChange = 8.3;
-    const messagesChange = -5.2;
-    const beatSalesChange = 22.7;
+    const newInquiries = filteredMessages.length;
     
     return {
       totalRevenue,
@@ -227,10 +221,6 @@ export default function Analytics() {
       cancelledBookings,
       beatSalesCount,
       newInquiries,
-      revenueChange,
-      bookingsChange,
-      messagesChange,
-      beatSalesChange
     };
   };
   
@@ -312,13 +302,13 @@ export default function Analytics() {
       }
       
       const startDate = new Date(year, monthIndex, 1);
-      const endDate = new Date(year, monthIndex + 1, 0);
+      const endDate = new Date(year, monthIndex + 1, 1);
       
       // Calculate studio service revenue for this month
       let servicesRevenue = 0;
       filteredBookings.forEach(booking => {
         const bookingDate = new Date(booking.createdAt || 0);
-        if (bookingDate >= startDate && bookingDate <= endDate) {
+        if (bookingDate >= startDate && bookingDate < endDate) {
           if (booking.paymentStatus === 'paid' || booking.paymentStatus === 'deposit_paid') {
             const paidAmount = booking.paymentStatus === 'deposit_paid' 
             ? booking.amount * 0.5
@@ -331,10 +321,10 @@ export default function Analytics() {
       
       // Calculate beat sales revenue for this month
       let beatsRevenue = 0;
-      beatPurchases.forEach(purchase => {
-        const purchaseDate = new Date(purchase.purchaseDate || 0);
-        if (purchaseDate >= startDate && purchaseDate <= endDate) {
-          beatsRevenue += purchase.price;
+      filteredBeatSales.forEach(sale => {
+        const paidAt = new Date(sale.paidAt);
+        if (paidAt >= startDate && paidAt < endDate) {
+          beatsRevenue += sale.amountCents;
         }
       });
       
@@ -354,8 +344,8 @@ export default function Analytics() {
     const genreSalesMap = new Map<string, number>();
     
     // Count purchases by beat genre
-    beatPurchases.forEach(purchase => {
-      const beat = beats.find(b => b.id === purchase.beatId);
+    filteredBeatSales.forEach(sale => {
+      const beat = beats.find(b => b.id === sale.beatId);
       if (beat) {
         const genre = beat.genre;
         const currentCount = genreSalesMap.get(genre) || 0;
@@ -387,13 +377,13 @@ export default function Analytics() {
       }
       
       const startDate = new Date(year, monthIndex, 1);
-      const endDate = new Date(year, monthIndex + 1, 0);
+      const endDate = new Date(year, monthIndex + 1, 1);
       
       // Count bookings for this month
       let bookingCount = 0;
       filteredBookings.forEach(booking => {
         const bookingDate = new Date(booking.createdAt || 0);
-        if (bookingDate >= startDate && bookingDate <= endDate) {
+        if (bookingDate >= startDate && bookingDate < endDate) {
           bookingCount += 1;
         }
       });
@@ -413,6 +403,16 @@ export default function Analytics() {
   const monthlyRevenueData = prepareMonthlyRevenueData();
   const beatSalesByGenreData = prepareBeatSalesByGenreData();
   const monthlyBookingsData = prepareMonthlyBookingsData();
+  const popularBeats = beats.map(beat => {
+    const sales = filteredBeatSales.filter(sale => sale.beatId === beat.id);
+    return {
+      beat,
+      count: sales.length,
+      revenueCents: sales.reduce((total, sale) => total + sale.amountCents, 0),
+    };
+  }).filter(item => item.count > 0)
+    .sort((left, right) => right.count - left.count || right.revenueCents - left.revenueCents)
+    .slice(0, 10);
   
   // Custom chart colors
   const CHART_COLORS = [
@@ -449,6 +449,12 @@ export default function Analytics() {
           </Button>
         </div>
       </div>
+
+      {beatSalesUnavailable && (
+        <p role="alert" className="mb-6 rounded-md border border-destructive p-3 text-sm text-destructive">
+          Verified beat sales are temporarily unavailable. Revenue totals may be incomplete; check Stripe before using them.
+        </p>
+      )}
       
       <Tabs defaultValue="overview" className="space-y-6" onValueChange={setCurrentTab}>
         <TabsList>
@@ -476,30 +482,22 @@ export default function Analytics() {
             <KpiCard 
               title="Total Revenue" 
               value={formatPrice(kpis.combinedRevenue)}
-              change={kpis.revenueChange}
               icon={DollarSign}
-              trend="up"
             />
             <KpiCard 
               title="Total Bookings" 
               value={filteredBookings.length}
-              change={kpis.bookingsChange}
               icon={Calendar}
-              trend="up"
             />
             <KpiCard 
               title="Beat Sales" 
               value={kpis.beatSalesCount}
-              change={kpis.beatSalesChange}
               icon={Music}
-              trend="up"
             />
             <KpiCard 
               title="New Inquiries" 
               value={kpis.newInquiries}
-              change={kpis.messagesChange}
               icon={MessageSquare}
-              trend="down"
             />
           </div>
           
@@ -888,19 +886,17 @@ export default function Analytics() {
                       </tr>
                     </thead>
                     <tbody>
-                      {beats.slice(0, 10).map(beat => {
-                        const sales = beatPurchases.filter(p => p.beatId === beat.id);
-                        const revenue = sales.reduce((acc, s) => acc + s.price, 0);
-                        
-                        return (
-                          <tr key={beat.id} className="border-b hover:bg-muted/50">
-                            <td className="py-2">{beat.title}</td>
-                            <td className="py-2">{beat.genre}</td>
-                            <td className="text-right py-2">{sales.length}</td>
-                            <td className="text-right py-2">{formatPrice(revenue)}</td>
-                          </tr>
-                        );
-                      })}
+                      {popularBeats.map(({ beat, count, revenueCents }) => (
+                        <tr key={beat.id} className="border-b hover:bg-muted/50">
+                          <td className="py-2">{beat.title}</td>
+                          <td className="py-2">{beat.genre}</td>
+                          <td className="text-right py-2">{count}</td>
+                          <td className="text-right py-2">{formatPrice(revenueCents)}</td>
+                        </tr>
+                      ))}
+                      {popularBeats.length === 0 && (
+                        <tr><td colSpan={4} className="py-6 text-center text-muted-foreground">No verified beat sales in this period.</td></tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
