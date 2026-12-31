@@ -25,7 +25,9 @@ export function startBookingEmailWorker() {
     finally { scanning = false; }
   };
   void scan();
-  const timer = setInterval(() => void scan(), 60000);
+  // Paid bookings queue their emails immediately from checkout and the Stripe webhook.
+  // This scan only recovers sends missed during a restart or temporary mail failure.
+  const timer = setInterval(() => void scan(), 15 * 60_000);
   timer.unref();
   return () => clearInterval(timer);
 }

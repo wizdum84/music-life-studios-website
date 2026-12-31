@@ -154,7 +154,8 @@ export function startBookingLifecycleWorker() {
     console.error("Unable to reconcile booking lifecycles:", error);
   });
   scan();
-  const timer = setInterval(scan, 60_000);
+  // Reconcile ended sessions without keeping the database active every minute.
+  const timer = setInterval(scan, 15 * 60_000);
   timer.unref();
   return () => clearInterval(timer);
 }

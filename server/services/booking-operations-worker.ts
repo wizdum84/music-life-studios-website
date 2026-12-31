@@ -104,7 +104,8 @@ export async function scanBookingOperations(now = new Date()) {
 export function startBookingOperationsWorker() {
   const scan = () => void scanBookingOperations().catch((error) => console.error("Unable to scan booking operations:", error));
   scan();
-  const timer = setInterval(scan, 60_000);
+  // Scheduled reminders, feedback, and abandoned checkouts tolerate a short delay.
+  const timer = setInterval(scan, 15 * 60_000);
   timer.unref();
   return () => clearInterval(timer);
 }
